@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice-Only Revolt Assistant</title>
+  <style>
+    body { margin:0; padding:0; font-family:"Segoe UI",Roboto,sans-serif;
+           background:linear-gradient(to right,#f0f4f8,#d9e2ec);
+           display:flex; flex-direction:column; align-items:center; justify-content:center;
+           height:100vh; color:#333; }
+    h2 { font-size:2rem; margin-bottom:20px; color:#2c3e50; }
+    .button-group { display:flex; gap:20px; justify-content:center; flex-wrap:wrap; }
+    button { padding:12px 24px; margin:10px; font-size:1rem; border:none; border-radius:8px; cursor:pointer; transition:background 0.3s ease; }
+    #voiceBtn { background-color:#3498db; color:white; }
+    #voiceBtn:hover { background-color:#2980b9; }
+    #stopBtn { background-color:#e74c3c; color:white; }
+    #stopBtn:hover { background-color:#c0392b; }
+    @media (max-width:600px) { h2 { font-size:1.5rem; } button { width:80%; font-size:1rem; } }
+  </style>
+</head>
+<body>
+  <h2>🎙️ Ask About Revolt</h2>
+  <div class="button-group">
+    <button id="voiceBtn">Start</button>
+    <button id="stopBtn">Stop</button>
+  </div>
+
+  <script>
+document.addEventListener("DOMContentLoaded", () => {
+  const voiceBtn = document.getElementById("voiceBtn");
+  const stopBtn = document.getElementById("stopBtn");
+  let recognition;
+
+  voiceBtn.addEventListener("click", () => {
+    recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+    recognition.lang = "en-IN"; // default input
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = async (event) => {
+      const transcript = event.results[0][0].transcript;
+      const detectedLang = await detectLanguage(transcript); // returns "en" or "hi"
+      const reply = await sendToGemini(transcript, detectedLang);
+      speak(reply, detectedLang);
+    };
+
+    recognition.onerror = (e) => console.error("❌ Voice error:", e.error);
+    recognition.start();
+  });
+
+  stopBtn.addEventListener("click", () => {
+    speechSynthesis.cancel();
+    if (recognition) recognition.stop();
+  });
+
+  async function detectLanguage(text) {
+    try {
+      const res = await fetch("/detect-language", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ message:text })
+      });
+      const data = await res.json();
+      return data.lang || "en";
+    } catch (err) {
+      console.error("❌ Language detection failed:", err);
+      return "en";
+    }
+  }
+
+  async function sendToGemini(text, lang) {
+    try {
+      const res = await fetch("/chat", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ message:text, lang:lang })
+      });
+      const data = await res.json();
+      return data.reply;
+    } catch (err) {
+      console.error("❌ Gemini fetch failed:", err);
+      return "Sorry, I couldn't reach Gemini.";
+    }
+  }
+
+  function speak(text, langCode="en") {
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voiceLang = langCode === "hi" ? "hi-IN" : "en-IN";
+    utterance.lang = voiceLang;
+
+    const voices = speechSynthesis.getVoices();
+    const matchedVoice = voices.find(v => v.lang === voiceLang);
+    if (matchedVoice) utterance.voice = matchedVoice;
+
+    speechSynthesis.speak(utterance);
+  }
+
+  speechSynthesis.onvoiceschanged = () => { speechSynthesis.getVoices(); };
+});
+</script>
+</body>
+</html>
+
